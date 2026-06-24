@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Loan Amortisation Calculator (GBP)</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --line: #334155;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --good: #34d399;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    .wrap { max-width: 960px; margin: 0 auto; padding: 2rem 1rem 4rem; }
+    h1 { font-size: 1.6rem; margin: 0 0 1.5rem; }
+    h2 { font-size: 1.15rem; margin: 2rem 0 0.75rem; }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 1.25rem 1.5rem;
+    }
+    form { display: grid; grid-template-columns: repeat(2, 1fr); gap: 1rem; }
+    .field { display: flex; flex-direction: column; gap: 0.35rem; }
+    label { font-size: 0.85rem; color: var(--muted); }
+    input {
+      background: #0b1220;
+      border: 1px solid var(--line);
+      color: var(--text);
+      border-radius: 8px;
+      padding: 0.6rem 0.7rem;
+      font-size: 1rem;
+    }
+    input:focus { outline: 2px solid var(--accent); border-color: var(--accent); }
+    .actions { grid-column: 1 / -1; }
+    button {
+      background: var(--accent);
+      color: #04222e;
+      border: 0;
+      border-radius: 8px;
+      padding: 0.7rem 1.4rem;
+      font-size: 1rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button:hover { filter: brightness(1.08); }
+    .error {
+      grid-column: 1 / -1;
+      background: #7f1d1d;
+      color: #fecaca;
+      border-radius: 8px;
+      padding: 0.6rem 0.8rem;
+      font-size: 0.9rem;
+    }
+    .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 1rem; }
+    .stat .k { font-size: 0.8rem; color: var(--muted); }
+    .stat .v { font-size: 1.25rem; font-weight: 600; }
+    .stat .v.accent { color: var(--accent); }
+    .stat .v.good { color: var(--good); }
+    table { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
+    th, td { padding: 0.45rem 0.6rem; text-align: right; border-bottom: 1px solid var(--line); }
+    th:first-child, td:first-child { text-align: left; }
+    thead th { color: var(--muted); font-weight: 600; position: sticky; top: 0; background: var(--card); }
+    .scroll { max-height: 460px; overflow: auto; border: 1px solid var(--line); border-radius: 10px; }
+    .muted { color: var(--muted); }
+    canvas { margin-top: 0.5rem; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>💷 Loan Amortisation Calculator</h1>
+
+    <div class="card">
+      <form method="post">
+        {% if error %}<div class="error">⚠ {{ error }}</div>{% endif %}
+        <div class="field">
+          <label for="principal">Loan amount (£)</label>
+          <input id="principal" name="principal" inputmode="decimal"
+                 value="{{ form.principal }}" placeholder="200000" required>
+        </div>
+        <div class="field">
+          <label for="annual_rate">Annual interest rate (%)</label>
+          <input id="annual_rate" name="annual_rate" inputmode="decimal"
+                 value="{{ form.annual_rate }}" placeholder="4.5" required>
+        </div>
+        <div class="field">
+          <label for="years">Loan term (whole years)</label>
+          <input id="years" name="years" inputmode="numeric"
+                 value="{{ form.years }}" placeholder="25" required>
+        </div>
+        <div class="field">
+          <label for="overpayment">Extra monthly overpayment (£)</label>
+          <input id="overpayment" name="overpayment" inputmode="decimal"
+                 value="{{ form.overpayment }}" placeholder="0">
+        </div>
+        <div class="actions">
+          <button type="submit">Calculate</button>
+        </div>
+      </form>
+    </div>
+
+    {% if result %}
+    <h2>Summary</h2>
+    <div class="card stats">
+      <div class="stat">
+        <div class="k">Scheduled monthly payment</div>
+        <div class="v accent">£{{ '{:,.2f}'.format(result.payment) }}</div>
+      </div>
+      {% if result.overpayment %}
+      <div class="stat">
+        <div class="k">With overpayment</div>
+        <div class="v accent">£{{ '{:,.2f}'.format(result.monthly_with_over) }}</div>
+      </div>
+      {% endif %}
+      <div class="stat">
+        <div class="k">Loan cleared in</div>
+        <div class="v">{{ result.term_months }} mo
+          <span class="muted">({{ result.term_years }}y {{ result.term_rem_months }}m)</span>
+        </div>
+      </div>
+      <div class="stat">
+        <div class="k">Total repaid</div>
+        <div class="v">£{{ '{:,.2f}'.format(result.total_paid) }}</div>
+      </div>
+      <div class="stat">
+        <div class="k">Total interest</div>
+        <div class="v good">£{{ '{:,.2f}'.format(result.total_interest) }}</div>
+      </div>
+    </div>
+
+    <h2>Balance over time</h2>
+    <div class="card">
+      <canvas id="balanceChart" height="110"></canvas>
+    </div>
+
+    <h2>Annual summary</h2>
+    <div class="card scroll">
+      <table>
+        <thead>
+          <tr><th>Year</th><th>Interest paid</th><th>Principal paid</th><th>Balance</th></tr>
+        </thead>
+        <tbody>
+          {% for y in result.annual %}
+          <tr>
+            <td>{{ y.year }}</td>
+            <td>£{{ '{:,.2f}'.format(y.interest) }}</td>
+            <td>£{{ '{:,.2f}'.format(y.principal) }}</td>
+            <td>£{{ '{:,.2f}'.format(y.balance) }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    <h2>Month-by-month schedule</h2>
+    <div class="card scroll">
+      <table>
+        <thead>
+          <tr><th>Month</th><th>Payment</th><th>Interest</th><th>Principal</th><th>Balance</th></tr>
+        </thead>
+        <tbody>
+          {% for r in result.rows %}
+          <tr>
+            <td>{{ r.month }}</td>
+            <td>£{{ '{:,.2f}'.format(r.payment) }}</td>
+            <td>£{{ '{:,.2f}'.format(r.interest) }}</td>
+            <td>£{{ '{:,.2f}'.format(r.principal) }}</td>
+            <td>£{{ '{:,.2f}'.format(r.balance) }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
+    <script>
+      const labels = {{ result.chart_labels | tojson }};
+      const balance = {{ result.chart_balance | tojson }};
+      new Chart(document.getElementById('balanceChart'), {
+        type: 'line',
+        data: {
+          labels: labels,
+          datasets: [{
+            label: 'Balance (£)',
+            data: balance,
+            borderColor: '#38bdf8',
+            backgroundColor: 'rgba(56,189,248,0.15)',
+            fill: true,
+            pointRadius: 0,
+            tension: 0.2,
+          }]
+        },
+        options: {
+          responsive: true,
+          scales: {
+            x: { title: { display: true, text: 'Month' }, ticks: { color: '#94a3b8' }, grid: { color: '#334155' } },
+            y: { ticks: { color: '#94a3b8' }, grid: { color: '#334155' } }
+          },
+          plugins: { legend: { labels: { color: '#e2e8f0' } } }
+        }
+      });
+    </script>
+    {% endif %}
+  </div>
+</body>
+</html>
